@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduAI Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        :root {
+            --gold: #D4AF37; --gold-light: #FFD700; --gold-dark: #B8860B;
+            --bg: #050507; --glass: #0d0d12; --border: rgba(212,175,55,0.2);
+        }
+        body { background: var(--bg); color: #e0e0e0; font-family: 'Inter', system-ui, sans-serif; }
+        
+        /* Центральный блок */
+        .main-box { 
+            max-width: 900px; width: 100%; 
+            background: var(--glass); 
+            border: 1px solid var(--border); 
+            border-radius: 16px; 
+            display: flex; flex-direction: column;
+            height: calc(100vh - 200px);
+            position: relative; overflow: hidden;
+            box-shadow: 0 0 50px rgba(212,175,55,0.05), 0 4px 30px rgba(0,0,0,0.6);
+        }
+        
+        /* Водяной знак (Исправлено) */
+        .watermark {
+            position: absolute; top: 50%; left: 50%; 
+            transform: translate(-50%, -50%);
+            width: 25vw; max-width: 320px; 
+            opacity: 0.15; pointer-events: none; z-index: 0;
+            filter: drop-shadow(0 0 30px rgba(212,175,55,0.3));
+        }
+        
+        /* Скроллбар */
+        .custom-scroll::-webkit-scrollbar { width: 5px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+        
+        /* Сообщения */
+        .msg-user { background: rgba(212,175,55,0.15); border: 1px solid rgba(212,175,55,0.3); border-radius: 12px; }
+        .msg-ai { background: rgba(255,255,255,0.12); border: 1px solid rgba(96,165,250,0.35); box-shadow: 0 0 16px rgba(96,165,250,0.08); border-radius: 12px; }
+        .msg-ai.typing-active { background: rgba(59,130,246,0.16); border: 1px solid rgba(96,165,250,0.85); box-shadow: 0 0 26px rgba(96,165,250,0.24); }
+        .md-content h1, .md-content h2 { color: var(--gold-light); margin: 0.6rem 0 0.3rem; }
+        .md-content p { margin-bottom: 0.6rem; line-height: 1.6; }
+        .md-content code { background: #111; padding: 2px 4px; border-radius: 4px; color: #ff7b72; font-size: 0.9em; }
+        
+        /* 3D Кнопки */
+        .btn-3d {
+            background: linear-gradient(180deg, #D4AF37 0%, #B8860B 100%);
+            color: #000; font-weight: 700; border: none; cursor: pointer;
+            box-shadow: 0 3px 0 #8a6d0b, 0 0 15px rgba(212,175,55,0.2);
+            transition: all 0.2s;
+        }
+        .btn-3d:hover { box-shadow: 0 3px 0 #8a6d0b, 0 0 25px rgba(212,175,55,0.4); }
+        .btn-3d:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a6d0b; }
+        .btn-3d-sm { padding: 5px 12px; border-radius: 6px; font-size: 12px; box-shadow: 0 2px 0 #8a6d0b; }
+        
+        /* Прогресс */
+        .wave-progress { height: 2px; background: #1a1a24; position: absolute; top: 0; left: 0; right: 0; z-index: 20; overflow: hidden; }
+        .wave-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--gold), var(--gold-light), var(--gold)); background-size: 200% 100%; animation: wave 1.5s linear infinite; transition: width 0.3s ease; }
+        .wave-bar.active { width: 100%; }
+        @keyframes wave { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        .typing-placeholder { color: #f8e18a; opacity: 0.8; }
+        
+        /* Модалка */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: #15151a; border: 1px solid var(--gold); border-radius: 16px; padding: 2rem; width: 400px; text-align: center; box-shadow: 0 0 50px rgba(212,175,55,0.1); }
+        
+        /* Анимация кнопки генерации */
+        .btn-generating {
+            background: linear-gradient(180deg, #bbf7d0 0%, #86efac 100%) !important; /* Нежный зелёный */
+            box-shadow: 0 3px 0 #4ade80, 0 0 20px rgba(134, 239, 172, 0.3);
+            animation: text-pulse 1.5s infinite;
+            color: #166534 !important; /* Тёмно-зелёный текст для контраста */
+        }
+        /* Курсор при печати (streaming) */
+        .typing-cursor::after {
+            content: "|";
+            display: inline-block;
+            margin-left: 6px;
+            opacity: 0.9;
+            animation: blink 1s steps(2) infinite;
+            color: var(--gold-light);
+        }
+        @keyframes blink { 0%,100% { opacity: 0 } 50% { opacity: 1 } }
+        @keyframes text-pulse {
+            0%, 100% { opacity: 0.4; } /* Тусклый */
+            50% { opacity: 1; } /* Яркий */
+        }
+        
+        /* Админ панель */
+        .admin-panel { background: rgba(0,0,0,0.4); border: 1px solid #333; border-radius: 12px; padding: 1.5rem; margin: 1rem 0; }
+        .slider-thumb { -webkit-appearance: none; width: 100%; height: 6px; background: #333; border-radius: 3px; }
+        .slider-thumb::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: var(--gold); border-radius: 50%; cursor: pointer; }
+    </style>
+</head>
+<body class="h-screen flex flex-col items-center overflow-hidden">
+
+    <!-- Шапка -->
+    <header class="w-full flex items-center justify-between px-8 h-20 shrink-0 z-50 border-b border-white/10 bg-[#0a0a0f]">
+        <div class="flex items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded-full bg-gradient-to-br from-yellow-400 to-yellow-700 flex items-center justify-center text-black font-bold shadow-lg text-xl border-2 border-yellow-500/50">A</div>
+                <div>
+                    <span class="text-2xl font-bold tracking-tight block">
+                        <span class="text-yellow-400">Edu</span><span class="text-white">AI</span>
+                    </span>
+                    <span class="text-[10px] text-yellow-500/80 uppercase tracking-[0.2em] font-semibold">Assistant</span>
+                </div>
+            </div>
+            <div class="text-sm text-gray-400 ml-6 flex gap-3 items-center bg-white/5 px-4 py-2 rounded-lg border border-white/10">
+                <span id="userDisplay" class="text-white font-medium">Гость</span> • 
+                <span id="clock" class="font-mono text-yellow-500/80">00:00:00</span> • 
+                <div class="flex items-center gap-3">
+                    <span id="tokenCountDisplay" class="text-xs text-blue-300 font-medium bg-white/5 border border-blue-300/25 rounded-full px-3 py-1">Токены: 0</span>
+                    <span class="flex items-center gap-1.5 text-xs"><span id="statusDot" class="w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span><span id="statusText" class="text-red-400 font-medium">Offline</span></span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-3">
+            <select id="modelSelect" class="bg-black/40 border border-yellow-600/30 rounded px-3 py-1.5 text-xs text-yellow-200 focus:border-yellow-500 outline-none font-medium">
+                <option value="qwen/qwen3.6-27b">Qwen 3.6</option>
+                <option value="google/gemma-4-31b">Gemma 4</option>
+                <option value="meta-llama-3.1-70b-instruct">Llama 3.1</option>
+            </select>
+            <div id="roleSwitcher" class="flex gap-2 hidden">
+                <button onclick="quickSwitch('admin','edu2026')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">👑</span>
+                    <span class="text-[9px] font-medium">Админ</span>
+                </button>
+                <button onclick="quickSwitch('teacher1','t1')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">🎓</span>
+                    <span class="text-[9px] font-medium">Учитель</span>
+                </button>
+                <button onclick="quickSwitch('parent1','p1')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">‍👩‍👧</span>
+                    <span class="text-[9px] font-medium">Родитель</span>
+                </button>
+                <button onclick="quickSwitch('baby','b1')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">👶</span>
+                    <span class="text-[9px] font-medium">Малыш</span>
+                </button>
+                <button onclick="quickSwitch('preschool','d1')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">🧸</span>
+                    <span class="text-[9px] font-medium">Дошкольник</span>
+                </button>
+                <button onclick="quickSwitch('student0','s0')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">🎒</span>
+                    <span class="text-[9px] font-medium">1-4 класс</span>
+                </button>
+                <button onclick="quickSwitch('student1','s1')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">🎒</span>
+                    <span class="text-[9px] font-medium">5-7 класс</span>
+                </button>
+                <button onclick="quickSwitch('student2','s2')" class="flex flex-col items-center justify-center text-xs bg-yellow-900/30 text-yellow-400 px-3 py-1.5 rounded hover:bg-yellow-900/50 transition min-w-[60px]">
+                    <span class="text-2xl mb-0.5">🎒</span>
+                    <span class="text-[9px] font-medium">8-11 класс</span>
+                </button>
+                <div class="w-px h-8 bg-gray-700 mx-1 self-center"></div>
+                <button onclick="logout()" class="flex flex-col items-center justify-center text-xs text-red-400 hover:text-red-300 px-2 transition min-w-[50px]">
+                    <span class="text-2xl mb-0.5">🚪</span>
+                    <span class="text-[9px] font-medium">Выход</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Основной контент -->
+    <main class="flex-1 w-full flex justify-center p-6 overflow-hidden bg-gradient-to-b from-[#050507] to-[#0a0a0f]">
+        <div class="main-box">
+            
+            <!-- ЛОГОТИП ПО ЦЕНТРУ -->
+            <img src="/logo_gold_wings.png" class="watermark" alt="EduAI Logo">
+            
+            <!-- Прогресс-бар -->
+            <div class="wave-progress"><div id="progressBar" class="wave-bar"></div></div>
+            
+            <!-- Область сообщений -->
+            <div id="chatMessages" class="flex-1 overflow-y-auto custom-scroll p-6 space-y-4 z-10">
+                <div class="text-center opacity-60 pt-20">
+                    <div class="text-5xl mb-4"></div>
+                    <p class="text-lg text-gray-300 font-medium">Выберите роль для начала работы</p>
+                </div>
+            </div>
+            
+            <!-- Панель ввода -->
+            <div class="border-t border-white/10 p-4 z-10 bg-black/20 space-y-3">
+                <!-- Верхняя строка: Быстрые действия + Отправка -->
+                <div class="flex items-center justify-between gap-3">
+                    <div id="quickActions" class="flex gap-2 overflow-x-auto custom-scroll hidden flex-1">
+                        <button onclick="fillPrompt('Объясни простым языком')" class="btn-3d btn-3d-sm whitespace-nowrap">🎓 Просто</button>
+                        <button onclick="fillPrompt('Составь тест из 5 вопросов')" class="btn-3d btn-3d-sm whitespace-nowrap"> Тест</button>
+                        <button onclick="fillPrompt('Напиши код на Python')" class="btn-3d btn-3d-sm whitespace-nowrap">💻 Код</button>
+                        <button onclick="checkRAGStatus()" class="btn-3d-sm whitespace-nowrap bg-yellow-900/20 text-yellow-500 border border-yellow-800/50 rounded font-medium">🔮 RAG</button>
+                    </div>
+                    
+                    <!-- Кнопки отправки -->
+                    <div id="sendOptions" class="flex gap-2 hidden">
+                        <button onclick="sendEmail()" class="btn-3d btn-3d-sm flex items-center gap-1.5 px-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                            <span>На почту</span>
+                        </button>
+                        <select id="messageRecipient" class="bg-black/40 border border-yellow-600/30 rounded px-2 py-1 text-xs text-yellow-200 focus:border-yellow-500 outline-none hidden">
+                            <option value="">Кому...</option>
+                            <option value="student">🎒 Школьнику</option>
+                            <option value="teacher">🎓 Учителю</option>
+                        </select>
+                        <button onclick="sendMessageTo()" class="btn-3d btn-3d-sm flex items-center gap-1.5 px-4 hidden" id="sendMsgBtn">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                            <span>Сообщение</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Поле ввода -->
+                <div class="flex gap-3">
+                    <textarea id="userInput" rows="1" placeholder="Напишите сообщение..." 
+                        class="flex-1 bg-[#050507] border border-white/10 rounded-xl px-4 py-3 text-sm focus:border-yellow-500 focus:outline-none resize-none custom-scroll min-h-[52px] text-white placeholder-gray-500"></textarea>
+                    <button id="sendBtn" onclick="sendMessage()" class="btn-3d px-6 min-w-[120px] h-[52px] rounded-xl flex items-center justify-center text-sm font-bold">
+                        <span>Отправить</span>
+                    </button>
+                </div>
+            </div>
+            
+        </div>
+    </main>
+
+    <!-- Футер -->
+    <footer class="w-full flex justify-center py-5 z-50 border-t border-white/5 bg-[#0a0a0f]">
+        <div class="text-center space-y-2">
+            <p class="text-sm text-yellow-200 font-bold tracking-wider uppercase drop-shadow-[0_0_8px_rgba(212,175,55,0.4)]">
+                POWERED BY LM STUDIO • FLASK 3.X • PYTHON 3.14 • 152-ФЗ READY
+            </p>
+            <p class="text-xs text-yellow-100/80 font-medium">
+                EduAI Assistant v0.1 • Локальный AI для образования
+            </p>
+        </div>
+    </footer>
+
+    <!-- Модальное окно входа -->
+    <div id="loginModal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="text-4xl mb-4">🔐</div>
+            <h2 class="text-xl font-bold text-yellow-400 mb-2">Вход в EduAI</h2>
+            <p class="text-xs text-gray-400 mb-8">Выберите профиль</p>
+            
+            <div class="space-y-3 mb-4">
+                <div class="text-[10px] text-gray-500 uppercase tracking-widest font-bold">— Для учителей —</div>
+                <button onclick="login('admin','edu2026')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">👑 Администратор</button>
+                <button onclick="login('teacher1','t1')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">🎓 Учитель</button>
+            </div>
+            
+            <div class="space-y-3">
+                <div class="text-[10px] text-gray-500 uppercase tracking-widest font-bold">— Для учеников и родителей —</div>
+                <button onclick="login('parent1','p1')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">‍👩‍👧 Родитель</button>
+                <button onclick="login('baby','b1')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">👶 Малыш</button>
+                <button onclick="login('preschool','d1')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">🧸 Дошкольник</button>
+                <button onclick="login('student0','s0')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">🎒 Ученик 1-4 класс</button>
+                <button onclick="login('student1','s1')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">🎒 Ученик 5-7 класс</button>
+                <button onclick="login('student2','s2')" class="btn-3d w-full py-3 rounded-lg text-sm font-bold">🎒 Ученик 8-11 класс</button>
+            </div>
+
+            <p class="text-[10px] text-gray-600 mt-6">demo: admin/edu2026 | parent1/p1 | student0/s0 | student1/s1 | student2/s2</p>
+        </div>
+    </div>
+
+    <script>
+        const chatBox = document.getElementById('chatMessages');
+        const input = document.getElementById('userInput');
+        const progressBar = document.getElementById('progressBar');
+        const sendBtn = document.getElementById('sendBtn');
+        const sendOptions = document.getElementById('sendOptions');
+        const messageRecipient = document.getElementById('messageRecipient');
+        const sendMsgBtn = document.getElementById('sendMsgBtn');
+        let isGenerating = false;
+        let currentUserRole = '';
+
+        function updateTime() {
+            const now = new Date();
+            document.getElementById('clock').textContent = now.toLocaleTimeString('ru-RU', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+        }
+        setInterval(updateTime, 1000); updateTime();
+
+        async function checkHealth() {
+            try {
+                const res = await fetch('/api/health');
+                const data = await res.json();
+                const dot = document.getElementById('statusDot');
+                const txt = document.getElementById('statusText');
+                if(data.status === 'online') {
+                    dot.className = 'w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_#22c55e]';
+                    txt.textContent = `Online (${data.latency_ms}ms)`; txt.className = 'text-green-400 text-xs font-medium';
+                } else { throw new Error('Offline'); }
+            } catch {
+                document.getElementById('statusDot').className = 'w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]';
+                document.getElementById('statusText').textContent = 'Offline';
+                document.getElementById('statusText').className = 'text-red-400 text-xs font-medium';
+            }
+        }
+        setInterval(checkHealth, 5000); checkHealth();
+
+        async function login(u, p) {
+            try {
+                const res = await fetch('/api/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({username:u, password:p}), credentials: 'same-origin' });
+                const data = await res.json();
+                if(data.success) {
+                    document.getElementById('loginModal').style.display = 'none';
+                    document.getElementById('userDisplay').textContent = data.user;
+                    document.getElementById('roleSwitcher').classList.remove('hidden');
+                    document.getElementById('quickActions').classList.remove('hidden');
+                    currentUserRole = data.role;
+                    chatBox.innerHTML = ''; // Очистка чата при входе
+                    
+                    // Логика для Администратора: Панель настроек вместо приветствия
+                    if(data.role === 'administrator') {
+                        const adminPanel = document.createElement('div');
+                        adminPanel.className = 'admin-panel';
+                        adminPanel.innerHTML = `
+                            <h3 class="text-lg font-bold text-yellow-400 mb-4">⚙️ Панель управления</h3>
+                            <div class="grid grid-cols-2 gap-4 mb-4 text-xs text-gray-400">
+                                <div>🖥 Модель: <span class="text-white">qwen3.6-27b</span></div>
+                                <div> Задержка: <span class="text-green-400">${Math.floor(Math.random()*10)}ms</span></div>
+                                <div>🧠 Память GPU: <span class="text-white">6.2 / 8 GB</span></div>
+                                <div>📊 Токенов: <span class="text-white">407/s</span></div>
+                            </div>
+                            <div class="mb-4">
+                                <label class="text-xs text-gray-500 block mb-1">Температура (Креативность)</label>
+                                <input type="range" min="0" max="2" step="0.1" value="0.7" class="slider-thumb">
+                            </div>
+                            <div class="flex gap-2">
+                                <button class="flex-1 bg-yellow-900/30 text-yellow-400 py-2 rounded text-xs hover:bg-yellow-900/50">🔄 Перезагрузить модель</button>
+                                <button class="flex-1 bg-red-900/30 text-red-400 py-2 rounded text-xs hover:bg-red-900/50">🗑 Очистить кэш</button>
+                            </div>
+                        `;
+                        chatBox.appendChild(adminPanel);
+                    } else {
+                        // Обычное приветствие для остальных
+                        addMsg('ai', `Привет, ${data.user}! Чем могу помочь?`);
+                    }
+
+                    // Настройка кнопок отправки для ролей
+                    if(data.role === 'parent') {
+                        sendOptions.classList.remove('hidden');
+                        messageRecipient.classList.remove('hidden');
+                        sendMsgBtn.classList.remove('hidden');
+                    } else if(data.role === 'teacher') {
+                        sendOptions.classList.remove('hidden');
+                        messageRecipient.classList.add('hidden');
+                        sendMsgBtn.classList.add('hidden');
+                    } else {
+                        sendOptions.classList.add('hidden');
+                    }
+                } else alert('Ошибка входа');
+            } catch { alert('Сервер недоступен'); }
+        }
+        function logout() { fetch('/api/logout', {method:'POST'}); location.reload(); }
+        function quickSwitch(u, p) { login(u, p); }
+
+        function fillPrompt(t) { input.value = t; input.focus(); }
+        function addMsg(role, content) {
+            const div = document.createElement('div');
+            div.className = `flex ${role==='user'?'justify-end':'justify-start'}`;
+            const bubble = document.createElement('div');
+            bubble.className = `max-w-[85%] p-4 text-sm leading-relaxed ${role==='user'?'msg-user':'msg-ai md-content'}`;
+            bubble.innerHTML = role==='ai' ? marked.parse(content) : content;
+            div.appendChild(bubble); chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            return bubble;
+        }
+
+        function sendEmail() {
+            const lastMsg = chatBox.lastElementChild?.querySelector('.md-content')?.textContent || '';
+            if(!lastMsg) { alert('Нет сообщений для отправки'); return; }
+            window.location.href = `mailto:?subject=${encodeURIComponent('ДЗ от EduAI')}&body=${encodeURIComponent(lastMsg)}`;
+        }
+
+        function sendMessageTo() {
+            const recipient = messageRecipient.value;
+            if(!recipient) { alert('Выберите получателя'); return; }
+            alert(`📨 Сообщение отправлено ${recipient === 'student' ? 'Школьнику' : 'Учителю'}!`);
+            messageRecipient.value = '';
+        }
+
+        async function sendMessage() {
+            const text = input.value.trim();
+            if(!text || isGenerating) return;
+            
+            isGenerating = true; 
+            input.value = ''; 
+            input.style.height = '52px';
+            input.disabled = true;
+            
+            // ИЗМЕНЕНИЕ: Полный текст и класс анимации
+            sendBtn.innerHTML = '<span>Готовлю ответ...</span>';
+            sendBtn.classList.add('btn-generating'); // Зеленоватый фон и пульсация
+            sendBtn.disabled = true;
+            
+            addMsg('user', text);
+
+            const aiBubble = addMsg('ai', '<div class="ai-response-content"><span class="typing-placeholder">Генерируется ответ...</span></div>');
+            aiBubble.classList.add('typing-cursor', 'typing-active');
+            aiBubble.style.minHeight = '28px';
+            const aiContent = aiBubble.querySelector('.ai-response-content');
+            let tokenCount = 0;
+            const tokenCounter = document.getElementById('tokenCountDisplay');
+            tokenCounter.textContent = 'Токены: 0';
+            progressBar.classList.add('active');
+
+            try {
+                const res = await fetch('/chat/stream', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({message: text, model: document.getElementById('modelSelect').value}),
+                    credentials: 'same-origin'
+                });
+
+                if(!res.ok) {
+                    const err = await res.json().catch(()=>({error: 'Unknown error'}));
+                    throw new Error(err.error || err.message || 'Stream request failed');
+                }
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let full = '';
+
+                while(true) {
+                    const {done, value} = await reader.read();
+                    if(done) break;
+                    buffer += decoder.decode(value, {stream: true});
+                    buffer = buffer.replace(/\r\n/g, '\n');
+
+                    // SSE events are separated by double newlines
+                    const parts = buffer.split('\n\n');
+                    buffer = parts.pop(); // last part may be incomplete
+
+                    for(const part of parts) {
+                        const line = part.trim();
+                        if(!line) continue;
+                        if(line.startsWith('data: ')) {
+                            try {
+                                const d = JSON.parse(line.slice(6));
+                                if(d.type === 'token') {
+                                    full += d.content;
+                                    tokenCount += 1;
+                                    aiContent.innerHTML = marked.parse(full);
+                                    tokenCounter.textContent = `Токены: ${tokenCount}`;
+                                    chatBox.scrollTop = chatBox.scrollHeight;
+                                } else if(d.type === 'error') {
+                                    aiContent.innerHTML = `<span style="color:#ff7b72">⚠️ ${d.message}</span>`;
+                                } else if(d.type === 'done') {
+                                    // stream finished marker - no action required here
+                                }
+                            } catch(err) {
+                                console.error('Failed to parse SSE data', err, line);
+                            }
+                        }
+                    }
+                }
+
+                // Process any remaining buffered event
+                if(buffer.trim().startsWith('data: ')) {
+                    try { const d = JSON.parse(buffer.trim().slice(6)); if(d.type === 'token') { full += d.content; tokenCount += 1; aiContent.innerHTML = marked.parse(full); tokenCounter.textContent = `Токены: ${tokenCount}`; } }
+                    catch(_){}
+                }
+
+                aiBubble.classList.remove('typing-cursor', 'typing-active');
+            } catch(e) {
+                aiContent.innerHTML = `⚠️ Ошибка: ${e.message}`;
+                aiBubble.classList.remove('typing-cursor', 'typing-active');
+            } finally {
+                isGenerating = false;
+                input.disabled = false;
+                progressBar.classList.remove('active');
+                sendBtn.innerHTML = '<span>Отправить</span>';
+                sendBtn.classList.remove('btn-generating');
+                sendBtn.disabled = false;
+            }
+        }
+
+        function checkRAGStatus() { alert(' RAG модуль: В разработке.'); }
+        
+        input.addEventListener('keydown', e => { if(e.key==='Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+        input.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight < 128 ? this.scrollHeight : 128) + 'px'; });
+    </script>
+</body>
+</html>
