@@ -7,28 +7,39 @@ client = OpenAI(
     api_key="not-needed" # Ключ не важен для локалки
 )
 
+
+def safe_print(message):
+    try:
+        print(message)
+    except UnicodeEncodeError:
+        print(message.encode("cp1251", errors="replace").decode("cp1251"))
+
 def test_connection():
-    print(" Проверяю подключение к LM Studio...")
+    safe_print("Проверяю подключение к LM Studio...")
     try:
         # Пытаемся получить список моделей
         models = client.models.list()
-        print("✅ Подключение успешно!")
-        print("📦 Доступные модели:")
+        safe_print("[OK] Подключение успешно!")
+        safe_print("Доступные модели:")
         for model in models.data:
-            print(f"   - {model.id}")
+            safe_print(f"   - {model.id}")
         return True
     except Exception as e:
-        print(f"❌ Ошибка подключения: {e}")
-        print("💡 Убедись, что LM Studio запущен и модель загружена!")
+        safe_print(f"[ERROR] Ошибка подключения: {e}")
+        safe_print("Убедись, что LM Studio запущен и модель загружена.")
         return False
 
 def ask_question(question):
-    print("\n Отправляю запрос...")
+    safe_print("\nОтправляю запрос...")
     try:
+        models = client.models.list()
+        model_id = next((model.id for model in models.data if "embed" not in model.id.lower()), None)
+        if not model_id:
+            safe_print("[ERROR] Не нашёл текстовую или vision-модель для теста.")
+            return
+
         response = client.chat.completions.create(
-            # ВАЖНО: Здесь нужно указать ID модели, который вывел список выше.
-            # Обычно это путь к файлу, например "qwen/qwen3.6-27b"
-            model="qwen/qwen3.6-27b", 
+            model=model_id,
             
             messages=[
                 {"role": "system", "content": "Ты полезный ассистент для обучения школьников."},
@@ -37,13 +48,14 @@ def ask_question(question):
             temperature=0.7
         )
         
-        print("📝 Ответ модели:")
-        print("-" * 30)
-        print(response.choices[0].message.content)
-        print("-" * 30)
+        safe_print("Ответ модели:")
+        safe_print(f"Модель: {model_id}")
+        safe_print("-" * 30)
+        safe_print(response.choices[0].message.content)
+        safe_print("-" * 30)
         
     except Exception as e:
-        print(f"❌ Ошибка генерации: {e}")
+        safe_print(f"[ERROR] Ошибка генерации: {e}")
 
 if __name__ == "__main__":
     # Если подключение есть, задаем вопрос

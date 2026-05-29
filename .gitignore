@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+eduai_backend.log
+.vendor/
